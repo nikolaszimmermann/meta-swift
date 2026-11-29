@@ -20,4 +20,10 @@ OVERRIDES .= ":swiftllvm"
 # -dev packages. Set it to "0" to leave the SDKs as they are.
 SWIFTSDK ??= "1"
 
+# Also build the Swift runtime as static libraries (swift-stdlib-staticdev and
+# libdispatch-static-staticdev), for programs and libraries that link it with
+# swiftc -static-stdlib instead of loading the shared runtime. The SDKs then
+# carry them too. glibc only: on musl it has no effect.
+SWIFT_STATIC_STDLIB ??= "0"
+
 require conf/distro/include/swift-clang-toolchain.inc

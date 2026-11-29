@@ -187,6 +187,57 @@ do_install:append:libc-glibc() {
     echo "${libdir}/swift/${SWIFT_PLATFORM}" > ${D}${sysconfdir}/ld.so.conf.d/swift.conf
 }
 FILES:${PN}:append:libc-glibc = " ${sysconfdir}/ld.so.conf.d/swift.conf"
+
+# The static runtime, next to the shared one, for programs and libraries that
+# link it with -static-stdlib (SWIFT_STATIC_STDLIB, see swift-toolchain.inc).
+# Only for the target on glibc: on musl, Swift itself builds its static Linux
+# SDK, and the SDK host has no use for it. Kept apart from the settings above,
+# so that the SDK host build and its compiler keep their task hashes. CMake
+# takes the last definition of a cache entry. Without static, the value of
+# EXTRA_OECMAKE stays the same.
+# nooelint: oelint.vars.inconspaces
+EXTRA_OECMAKE:append:class-target:libc-glibc = "${@' -DSWIFT_BUILD_STATIC_STDLIB=ON -DSWIFT_BUILD_STATIC_SDK_OVERLAY=ON' if d.getVar('SWIFT_STATIC_STDLIB') == '1' else ''}"
+# The first do_install:append drops the static resource directory. Install it
+# again, on its own, and drop the source location comments of gyb as above.
+do_install:append:class-target:libc-glibc() {
+    if [ "${SWIFT_STATIC_STDLIB}" = "1" ]; then
+        rm -rf ${WORKDIR}/static-install
+        for component in stdlib sdk-overlay clang-builtin-headers; do
+            DESTDIR=${WORKDIR}/static-install cmake --install ${B} --component $component
+        done
+        cp -R --no-dereference --preserve=mode,links ${WORKDIR}/static-install${libdir}/swift_static ${D}${libdir}/
+        rm -rf ${WORKDIR}/static-install
+        # The C++ interoperability overlays, like for the shared runtime below
+        # (their libraries are static in both).
+        static=${D}${libdir}/swift_static/${SWIFT_PLATFORM}
+        cp -R --no-dereference --preserve=mode,links ${B}/lib/swift_static/${SWIFT_PLATFORM}/Cxx.swiftmodule ${B}/lib/swift_static/${SWIFT_PLATFORM}/CxxStdlib.swiftmodule $static/
+        install -m 0644 ${B}/lib/swift/${SWIFT_PLATFORM}/libswiftCxx.a ${B}/lib/swift/${SWIFT_PLATFORM}/libswiftCxxStdlib.a $static/
+        for f in ${B}/lib/swift_static/${SWIFT_PLATFORM}/libcxx*; do
+            [ -e "$f" ] && install -m 0644 "$f" $static/
+        done
+        find ${D}${libdir}/swift_static \( -name '*.modulemap' -o -name '*.h' \) -type f \
+            -exec sed -i '/^\/\/ ###sourceLocation(file: /d' {} +
+        # The link arguments hide the symbols of every static archive
+        # (--exclude-libs ALL), which suits a program. A shared library that
+        # links other archives would lose their exports as well: name the
+        # archives of the runtime instead.
+        runtime_archives=$(cd $static && ls lib*.a | tr '\n' ',')libdispatch.a,libBlocksRuntime.a
+        sed -i "s/^-Xlinker ALL\$/-Xlinker $runtime_archives/" $static/static-stdlib-args.lnk
+        grep -q -- "-Xlinker $runtime_archives" $static/static-stdlib-args.lnk
+        # On 32-bit Arm and i686 the runtime needs libatomic, which the shared
+        # libraries link (AddSwiftStdlib.cmake), but the static link arguments
+        # leave out.
+        case "${SWIFT_TARGET_ARCH}" in
+        armv5*|armv6*|armv7*|i686)
+            echo "-latomic" >> $static/static-stdlib-args.lnk
+            ;;
+        esac
+    fi
+}
+FILES:${PN}-staticdev:class-target = "${libdir}/swift_static"
+# libdispatch-static puts libdispatch.a and libBlocksRuntime.a, which the
+# static link arguments name, next to the static runtime.
+RDEPENDS:${PN}-staticdev:append:class-target = " libdispatch-static-staticdev"
 # The header of fts, which the module map of musl includes.
 RDEPENDS:${PN}-dev:append:libc-musl = " fts-dev"
 

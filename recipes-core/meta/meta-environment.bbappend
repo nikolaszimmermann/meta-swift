@@ -32,6 +32,10 @@ SWIFT_TUNE_CCARGS = "${@swift_sdk_clang_flags(d, 'TUNE_CCARGS')}"
 SWIFT_SDK_CLANG = "$OECORE_NATIVE_SYSROOT${prefix_nativesdk}/libexec/swift-llvm/bin"
 # The libc-musl override does not apply here: cross-canadian sets the libc
 # overrides to the one of the SDK host. Ask the target C library directly.
+# Link the static runtime (SWIFT_STATIC_STDLIB), after SWIFTFLAGS: swiftc takes
+# the static link arguments and libraries from the resource directory, and
+# the last -resource-dir wins over the one of SWIFTFLAGS.
+SWIFT_SDK_STATIC_STDLIB_FLAGS = "-static-stdlib -resource-dir $SDKTARGETSYSROOT${libdir}/swift_static"
 SWIFT_SDK_XCC_FLAGS = "${@swift_xcc_flags(d)} ${@d.getVar('SWIFT_MUSL_XCC_FLAGS') if d.getVar('TCLIBC') == 'musl' else ''}"
 
 create_sdk_files:append:swiftllvm() {
@@ -43,5 +47,8 @@ create_sdk_files:append:swiftllvm() {
         echo 'export SWIFT_CLANGCC="${SWIFT_SDK_CLANG}/${TARGET_PREFIX}clang ${SWIFT_SDK_CLANGCC_ARCH} --sysroot=$SDKTARGETSYSROOT"' >> $script
         echo 'export SWIFT_CLANGCXX="${SWIFT_SDK_CLANG}/${TARGET_PREFIX}clang++ ${SWIFT_SDK_CLANGCC_ARCH} --sysroot=$SDKTARGETSYSROOT -idirafter $SDKTARGETSYSROOT${libdir}/swift"' >> $script
         echo 'export SWIFT_CLANGCPP="${SWIFT_SDK_CLANG}/${TARGET_PREFIX}clang -E ${SWIFT_SDK_CLANGCC_ARCH} --sysroot=$SDKTARGETSYSROOT"' >> $script
+        if ${@'true' if d.getVar('SWIFT_STATIC_STDLIB') == '1' and d.getVar('TCLIBC') == 'glibc' else 'false'}; then
+            echo 'export SWIFT_STATIC_STDLIB_FLAGS="${SWIFT_SDK_STATIC_STDLIB_FLAGS}"' >> $script
+        fi
     fi
 }
