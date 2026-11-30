@@ -46,6 +46,13 @@ SWIFT_DEBUG_PREFIX_MAP = "\
 # Code that needs the full path can still use #filePath.
 SWIFT_CONCISE_MAGIC_FILE = "-enable-upcoming-feature ConciseMagicFile"
 
+# Link the static runtime instead of the shared one (SWIFT_STATIC_STDLIB, see
+# swift-toolchain.inc): a recipe appends these to SWIFTFLAGS (or its link
+# flags) and adds libdispatch-static to DEPENDS. swiftc takes the static link
+# arguments and libraries from the resource directory, and the last
+# -resource-dir wins.
+SWIFT_STATIC_STDLIB_FLAGS = "-static-stdlib -resource-dir ${STAGING_DIR_HOST}${libdir}/swift_static"
+
 # On the target the Swift runtime lives in ${libdir}/swift/${SWIFT_PLATFORM}, which
 # swift-stdlib adds to the dynamic loader's search path. Don't let swiftc embed
 # an rpath into the build sysroot.

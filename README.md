@@ -192,6 +192,42 @@ is all that CMake keeps for assembly. `CC` and `CXX` stay the compilers of
 the distribution. Set `SWIFTSDK = "0"` to leave Swift out of the
 SDK.
 
+### Static runtime
+
+Programs and libraries load the shared Swift runtime from
+`${libdir}/swift/linux` by default, so the image has to carry `swift-stdlib`
+and `libdispatch`. With
+
+```
+SWIFT_STATIC_STDLIB = "1"
+```
+
+the runtime is also built as static, position independent libraries:
+`swift-stdlib-staticdev` puts the Swift parts in `${libdir}/swift_static`,
+and `libdispatch-static-staticdev` adds `libdispatch.a` and
+`libBlocksRuntime.a` next to them. The SDK carries both. `swiftc
+-static-stdlib` then links the runtime into the program or shared library,
+which needs no Swift library on the image, and keeps the symbols of the
+runtime out of its exports. Swift names `--exclude-libs ALL` for that, which
+would also hide the symbols of the other static archives of a shared
+library: here the link arguments name the archives of the runtime instead. Only one copy of the
+runtime may live in a process: link it statically only when no other library
+of the process uses Swift. glibc only, the option has no effect on musl.
+
+`swiftc` takes the static link arguments and libraries from the resource
+directory, which `SWIFTFLAGS` sets to the shared runtime, and the last
+`-resource-dir` wins. So add the flags after `SWIFTFLAGS`: the SDK
+environment exports them as `SWIFT_STATIC_STDLIB_FLAGS`, and recipes find
+them in the variable of the same name (with `libdispatch-static` in
+`DEPENDS`):
+
+```sh
+$SWIFTC -target $SWIFT_TARGET $SWIFTFLAGS $SWIFT_STATIC_STDLIB_FLAGS -emit-library ...
+```
+
+Swift metadata keeps most of the runtime alive, so `--gc-sections` drops
+little of it: the runtime adds about 6 MB to a stripped aarch64 binary.
+
 ## Support
 
 | Release   | Status           |
@@ -270,10 +306,14 @@ labelled `meta-swift`. Each job:
    [a Swift program](ci/sdk-test/hello.swift) with it, using Dispatch and
    Foundation, and [a C++ program](ci/sdk-test/hello.cpp) with its private
    clang (`SWIFT_CLANGCXX`), and checks that the first word of
-   `SWIFT_CLANGCC` alone assembles for the target
+   `SWIFT_CLANGCC` alone assembles for the target. On glibc it also links
+   [a program](ci/sdk-test/hello-static.swift) and
+   [a shared library](ci/sdk-test/greet.swift) against the static runtime
+   (`SWIFT_STATIC_STDLIB`, `-static-stdlib`), and checks that neither needs a
+   Swift library and that the library exports none of the runtime
    ([`ci/test-sdk.sh`](ci/test-sdk.sh)),
 5. boots the image in QEMU with `testimage` and runs the ptest of
-   `swift-cxx-interop-test` and the program from the SDK
+   `swift-cxx-interop-test` and the programs from the SDK
    ([`swift_sdk.py`](lib/oeqa/runtime/cases/swift_sdk.py)) on it,
 6. cleans the work directories that `rm_work` leaves, those of the SDK host
    recipes and of the QEMU, with `bitbake -c clean`, so that the build
